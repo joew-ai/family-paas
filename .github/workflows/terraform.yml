@@ -19,17 +19,20 @@ jobs:
           terraform_version: '~1.10'
       - run: terraform fmt -check -recursive
 
-  domains:
+  roots:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        root:
+          - terraform/domains
     defaults:
       run:
-        working-directory: terraform/domains
+        working-directory: ${{ matrix.root }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '~1.10'
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false
+      - run: terraform init -backend=false -lockfile=readonly
       - run: terraform validate
       - run: terraform test

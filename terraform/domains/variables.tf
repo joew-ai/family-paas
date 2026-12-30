@@ -48,9 +48,10 @@ variable "tenants" {
   validation {
     condition = alltrue([
       for tenant_id, tenant in var.tenants :
+      length(tenant_id) <= 48 &&
       can(regex("^[a-z0-9][a-z0-9-]*$", tenant_id)) &&
       can(regex("^[0-9]{12}$", tenant.workload_account_id))
     ])
-    error_message = "Each tenant ID must be a lowercase DNS-safe identifier and each workload_account_id must be a 12-digit AWS account ID."
+    error_message = "Each tenant ID must be a lowercase DNS-safe identifier of 48 characters or fewer and each workload_account_id must be a 12-digit AWS account ID."
   }
 }

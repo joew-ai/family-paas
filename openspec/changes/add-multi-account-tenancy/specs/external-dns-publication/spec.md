@@ -16,7 +16,7 @@ Family-PaaS SHALL leave `joewegner.com` at its existing external DNS provider an
 - **THEN** the role permits only NS delegation changes for normalized record names under `*.heywegner.com` in the parent zone and denies platform-reserved names
 
 ### Requirement: Scoped tenant namespace delegation
-Each tenant workload account SHALL have one `family-paas-<tenant>-dns` role in the platform account trusted only to that tenant's workload account. The role SHALL allow `route53:ChangeResourceRecordSets` on the parent hosted zone only for normalized record names matching `*.heywegner.com`, record type `NS`, and actions `CREATE`, `UPSERT`, and `DELETE`; SHALL allow `route53:ListResourceRecordSets` on the parent zone and `route53:GetChange` on `change/*`; and SHALL explicitly deny record changes for platform-reserved names. The role SHALL NOT allow hosted-zone creation or deletion, apex changes, other record types, or changes to any other hosted zone.
+Each tenant workload account SHALL have one `family-paas-<tenant>-dns` role in the platform account trusted only to that tenant's workload account. The role SHALL allow `route53:ChangeResourceRecordSets` on the parent hosted zone only for normalized record names matching `*.heywegner.com`, record type `NS`, and actions `CREATE`, `UPSERT`, and `DELETE`; SHALL allow `route53:ListResourceRecordSets` on the parent zone and `route53:GetChange` on `change/*`; and SHALL explicitly deny record changes for platform-reserved names and for multi-label names beneath the parent domain (`*.*.heywegner.com`, such as `a.b.heywegner.com` or `mcp.sites.heywegner.com`), keeping delegations single-label. The role SHALL NOT allow hosted-zone creation or deletion, apex changes, other record types, or changes to any other hosted zone.
 
 #### Scenario: Tenant re-delegates or releases a namespace
 - **WHEN** the tenant writes an `UPSERT` or `DELETE` for its NS delegation record in the parent zone
@@ -26,8 +26,12 @@ Each tenant workload account SHALL have one `family-paas-<tenant>-dns` role in t
 - **WHEN** the tenant attempts an `A`, `AAAA`, `CNAME`, `TXT`, or `MX` change, an apex change, a reserved-name change, or a change in another hosted zone
 - **THEN** AWS denies the request
 
+#### Scenario: Tenant attempts a multi-label delegation
+- **WHEN** a tenant attempts an NS record change for `a.b.heywegner.com` or for a host inside another tenant's namespace such as `mcp.sites.heywegner.com`
+- **THEN** AWS denies the request because it matches the multi-label deny condition
+
 #### Scenario: Another tenant delegates a namespace
-- **WHEN** a tenant writes an NS delegation for an unclaimed or another tenant's label under `*.heywegner.com`
+- **WHEN** a tenant writes an NS delegation for an unclaimed or another tenant's single-label name under `*.heywegner.com`
 - **THEN** the delegation role permits the change; cross-tenant overwrite and delete are accepted for the shared family domain, with per-tenant role names providing CloudTrail attribution
 
 #### Scenario: Agent role requests DNS access

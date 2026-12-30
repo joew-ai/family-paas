@@ -68,24 +68,31 @@ role per tenant:
   actions `CREATE`, `UPSERT`, and `DELETE`. Also `route53:ListResourceRecordSets`
   on the parent zone and `route53:GetChange` on `change/*` to wait for `INSYNC`.
 - **Denied:** record changes for platform-reserved names (`www`, `api`, `admin`,
-  `mail` by default, configured in `terraform/domains`). Names can hold record
-  sets of several types, so the explicit `Deny` stops a tenant NS record from
-  sitting next to a platform-owned record.
+  `mail` by default, configured in `terraform/domains`) and for any multi-label
+  name under the parent (`*.*.heywegner.com`). Names can hold record sets of
+  several types, so the reserved-name `Deny` stops a tenant NS record from
+  sitting next to a platform-owned record; the multi-label `Deny` prevents
+  deeper names such as `a.b.heywegner.com` or `mcp.sites.heywegner.com`
+  (which would be a zone cut inside another tenant's namespace).
 - **Not allowed:** hosted-zone creation or deletion, apex changes, other record
   types (`A`, `AAAA`, `CNAME`, `TXT`, `MX`), or any other hosted zone.
 
-Any tenant with a role can also `UPSERT` or `DELETE` another tenant's NS
-delegation under `*.heywegner.com`. This cross-tenant clobbering is accepted for
-the shared family domain: there are only a few family users and these domains
-are for one-off and test applications. Per-tenant role names give CloudTrail
-attribution in the platform account, the reserved-name `Deny` protects
-platform-owned names, and the platform operator can restore a delegation from
-the child zone's current name servers.
+Any tenant with a role can also `UPSERT` or `DELETE` another tenant's
+single-label NS delegation under `*.heywegner.com`. This cross-tenant clobbering
+is accepted for the shared family domain: there are only a few family users and
+these domains are for one-off and test applications. Per-tenant role names give
+CloudTrail attribution in the platform account, the reserved-name `Deny`
+protects platform-owned names, and the platform operator can restore a
+delegation from the child zone's current name servers.
 
-IAM cannot express "one label": `*.heywegner.com` also matches a deeper name
-such as `a.b.heywegner.com`. This is harmless because a delegated label shadows
-parent-zone records beneath it, and anything pre-created under a label is taken
-over when the label is claimed. Keep names to a single label by convention.
+Delegations are single-label only. IAM's `*` spans dots, so the allow condition
+alone would also match a deeper name such as `a.b.heywegner.com`. Without the
+multi-label deny, a tenant could put an NS record for
+`mcp.sites.heywegner.com` in the parent zone; that record is a zone cut, so
+resolvers would follow it instead of `sites.heywegner.com` and the host could be
+taken over without touching the child zone (`*.sites.heywegner.com` does not
+help). `DenyMultiLabelNames` rejects any normalized name matching
+`*.*.heywegner.com`, which also covers names such as `foo.www.heywegner.com`.
 
 ### Claiming, re-delegating, and releasing a namespace
 

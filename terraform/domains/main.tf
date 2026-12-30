@@ -16,7 +16,7 @@ data "aws_route53_zone" "heywegner" {
 
 locals {
   normalized_parent_name = lower(trimsuffix(var.parent_domain_name, "."))
-  parent_zone_arn        = "arn:aws:route53:::hostedzone/${data.aws_route53_zone.heywegner.zone_id}"
+  parent_zone_arn        = data.aws_route53_zone.heywegner.arn
   reserved_record_names  = sort([for label in var.reserved_labels : "${lower(label)}.${local.normalized_parent_name}"])
   tenant_registry = {
     for tenant_id, tenant in var.tenants : tenant_id => {
@@ -69,6 +69,19 @@ locals {
             Effect   = "Allow"
             Action   = ["route53:GetChange"]
             Resource = "arn:aws:route53:::change/*"
+          },
+        ],
+        [
+          {
+            Sid      = "DenyMultiLabelNames"
+            Effect   = "Deny"
+            Action   = "route53:ChangeResourceRecordSets"
+            Resource = local.parent_zone_arn
+            Condition = {
+              "ForAnyValue:StringLike" = {
+                "route53:ChangeResourceRecordSetsNormalizedRecordNames" = ["*.*.${local.normalized_parent_name}"]
+              }
+            }
           },
         ],
         length(local.reserved_record_names) > 0 ? [

@@ -7,6 +7,7 @@ mock_provider "aws" {
 
   mock_data "aws_route53_zone" {
     defaults = {
+      arn          = "arn:aws:route53:::hostedzone/Z0123456789ABCDEFGHIJ"
       zone_id      = "Z0123456789ABCDEFGHIJ"
       name         = "heywegner.com"
       name_servers = ["ns-1.awsdns-01.com", "ns-2.awsdns-02.org", "ns-3.awsdns-03.net", "ns-4.awsdns-04.co.uk"]
@@ -78,6 +79,16 @@ run "tenant_dns_roles_are_scoped" {
   assert {
     condition = anytrue([
       for statement in jsondecode(aws_iam_role_policy.tenant_dns["joe"].policy).Statement :
+      try(statement.Sid, "") == "DenyMultiLabelNames" &&
+      try(statement.Effect, "") == "Deny" &&
+      contains(try(statement.Condition["ForAnyValue:StringLike"]["route53:ChangeResourceRecordSetsNormalizedRecordNames"], []), "*.*.heywegner.com")
+    ])
+    error_message = "Multi-label names under the parent domain must be denied so delegations are single-label only."
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.tenant_dns["joe"].policy).Statement :
       try(statement.Sid, "") == "ReadParentZone" &&
       try(contains(statement.Action, "route53:ListResourceRecordSets"), false)
     ])
@@ -107,5 +118,14 @@ run "reserved_labels_can_be_empty" {
       try(statement.Sid, "") != "DenyPlatformReservedNames"
     ])
     error_message = "An empty reserved label list must not create an invalid empty Deny condition."
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in jsondecode(aws_iam_role_policy.tenant_dns["joe"].policy).Statement :
+      try(statement.Sid, "") == "DenyMultiLabelNames" &&
+      try(statement.Effect, "") == "Deny"
+    ])
+    error_message = "The multi-label deny must remain unconditional even when reserved_labels is empty."
   }
 }
