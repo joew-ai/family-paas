@@ -41,6 +41,8 @@ A platform operator must provide:
 - A workload AWS account ID
 - A tenant ID
 - A tenant state bucket and state role ARN
+- If using the shared `heywegner.com` domain: the parent hosted zone ID and the
+  tenant's Route 53 DNS delegation role ARN
 
 Use short-lived Identity Center sessions. Do not create IAM users, IAM access
 keys, or repository secrets for routine deployment.

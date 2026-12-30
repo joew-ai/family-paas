@@ -9,7 +9,7 @@ Family members need to deploy and manage their own Family-PaaS applications with
 - Give each tenant short-lived access to run Terraform and application deployments locally only in their own workload account.
 - Store Terraform state centrally while restricting each tenant to their own state prefix and preventing access to shared or other-tenant state.
 - Keep application compute, storage, logs, data, deployment artifacts, CloudFront distributions, and ACM certificates in the tenant workload account.
-- Keep DNS at the existing external provider. The platform owner manually creates ACM validation and application records, while workload Terraform outputs the required CNAME names and targets.
+- Keep `joewegner.com` DNS at the existing external provider with owner-mediated records, while delegating namespaces under the platform-owned `heywegner.com` Route 53 parent zone through scoped per-tenant roles.
 - Add organization-wide cost attribution and budget alerts while leaving per-account budgets and service control policies optional and out of scope.
 - Defer cross-account Cognito support; authenticated applications require a separate design decision before onboarding.
 - **BREAKING**: Replace hard-coded account IDs, state locations, and caller-account-derived deployment assumptions with tenant-aware configuration.
@@ -19,7 +19,7 @@ Family members need to deploy and manage their own Family-PaaS applications with
 ### New Capabilities
 - `tenant-account-isolation`: Maps each tenant to a workload account and limits tenant credentials and deployments to that account.
 - `tenant-terraform-state`: Allows local Terraform workflows with centrally stored, tenant-isolated state.
-- `external-dns-publication`: Supports workload-local certificates and CloudFront custom domains through owner-mediated records at the existing external DNS provider.
+- `external-dns-publication`: Supports workload-local certificates and CloudFront custom domains through owner-mediated records at the existing external DNS provider and self-service NS delegations under the platform-owned `heywegner.com` domain.
 - `organization-cost-visibility`: Provides organization-wide budget alerts and clear cost attribution by AWS account.
 
 ### Modified Capabilities
@@ -32,5 +32,6 @@ None.
 - Changes the new-app Terraform template, backend initialization, provider configuration, and `app.config.json` tenant/account settings.
 - Changes the deploy CLI so it validates the selected account and uses workload-local deployment buckets instead of implicit caller-account behavior.
 - Requires migration of existing application resources and state into Joe's workload account; resource migration must be planned to avoid unintended replacement.
-- Requires one ACM public certificate per workload account for custom CloudFront domains. Non-exportable ACM certificates have no direct certificate charge, though normal CloudFront and DNS usage remains billable.
+- Requires one ACM public certificate per workload account for custom CloudFront domains and one hosted zone per claimed `heywegner.com` namespace. Non-exportable ACM certificates have no direct certificate charge, though normal CloudFront and hosted-zone usage remains billable.
+- Adds a platform-account DNS root (`terraform/domains`) for the shared `heywegner.com` parent zone and per-tenant NS delegation roles; no claim service or per-site DNS records.
 - Does not grant brothers access to the Organizations management account, platform resources, Joe's workload account, other tenants' state, or other tenants' cost details.

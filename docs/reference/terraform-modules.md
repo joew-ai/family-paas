@@ -41,9 +41,10 @@ enforce ownership, roles, scopes, and resource-level authorization.
 ## `frontend-hosting`
 
 Creates a private versioned S3 bucket, CloudFront origin access control,
-CloudFront distribution, API origin, and SPA fallback. With `domain_name` set,
-it also requests a workload-owned ACM certificate in `us-east-1` and outputs
-manual validation records. See [DNS and certificates](../architecture/dns-and-certificates.md).
+CloudFront distribution, API origin, and SPA fallback. With `domain_name` set
+(including a wildcard such as `*.sites.heywegner.com`), it also requests a
+workload-owned ACM certificate in `us-east-1` and outputs manual validation
+records. See [DNS and certificates](../architecture/dns-and-certificates.md).
 
 ## `dynamodb-table`
 

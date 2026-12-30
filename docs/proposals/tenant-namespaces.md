@@ -1,13 +1,15 @@
 # Self-service tenant namespaces under `heywegner.com` (1-pager)
 
-**Status:** final draft for
-[josephwegner/family-paas#2](https://github.com/josephwegner/family-paas/issues/2),
+**Status:** implemented in the repository (`terraform/domains`, management
+permission-set updates, OpenSpec and architecture docs) for
+[josephwegner/family-paas#2](https://github.com/josephwegner/family-paas/issues/2);
 updated 2026-12-30. Decisions: `heywegner.com` is the shared family-paas domain,
 hosted in `joe-platform`; `joewegner.com` stays external (Cloudflare) and is
 Joe's tenant only; tenants claim subdomains without the admin; no Lambda or
 other claim service — a cross-account Route 53 role; tenants may `CREATE`,
 `UPSERT` and `DELETE` NS delegations, and cross-tenant clobbering is accepted.
-Nothing here is implemented.
+The live `terraform/domains` apply against `joe-platform` remains an operator
+step (confirm the parent zone and registrar NS first).
 
 ## The model
 
@@ -176,7 +178,7 @@ nothing sites-specific.
 | **Cross-tenant clobbering.** Any tenant can `UPSERT`/`DELETE` any NS delegation under `heywegner.com`. | Accepted for this domain (few family users, one-off/test apps). Per-tenant roles give CloudTrail attribution; reserved-name `Deny` protects platform names; operator can restore a delegation from the child zone's name servers. |
 | **First-come claims and typos.** | Check the zone (`ListResourceRecordSets`/`dig`) before claiming; operator can delete or reassign a label. |
 | **Reserved names via another record type.** | Explicit `Deny` list in the `domains` root, kept in sync with platform-owned records. |
-| **Role assumption.** | One role per tenant trusting that tenant's account only; trust narrows to the tenant operator principal once Identity Center is on; no role, no DNS change. |
+| **Role assumption.** | One role per tenant trusting that tenant's workload account only; the account is the isolation boundary, and per-tenant role names give CloudTrail attribution; no role, no DNS change. |
 | **Deeper-than-one-label claims** (`a.b.heywegner.com`). | Single-label convention; harmless because a delegated label shadows parent records under it. |
 | **Parent zone lifecycle.** Losing or replacing the zone changes registrar NS and breaks the domain. | Data-source reference only; `domains` state in the versioned central bucket; record zone ID and name servers. |
 | **Zone verification.** Public DoH/RDAP still show NXDOMAIN/404 for `heywegner.com` from here. | Confirm the registered name, `joe-platform` zone and registrar NS before wiring. |

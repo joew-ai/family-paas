@@ -21,10 +21,13 @@
 
 ## 4. External DNS And Certificates
 
-- [x] 4.1 Remove Route 53 hosted zones, tenant DNS roles, DNS registry allocations, and cross-account DNS providers from the platform and application Terraform.
+- [x] 4.1 Keep external-provider DNS owner-mediated for `joewegner.com`, and implement the platform-owned `heywegner.com` namespace delegation model from issue #2: parent zone data source plus scoped per-tenant NS delegation roles, no per-site records, no claim service.
 - [x] 4.2 Add workload Terraform that requests a non-exportable ACM certificate in `us-east-1` and outputs manual validation CNAME records without blocking the first apply.
 - [x] 4.3 Gate the CloudFront custom alias on explicit enablement after ACM issuance and output the external DNS CNAME target.
-- [x] 4.4 Document the owner-mediated validation and application CNAME workflow, naming-conflict review, and default CloudFront fallback.
+- [x] 4.4 Document the two DNS models, owner-mediated validation and application CNAME workflow for external domains, self-service namespace claim/re-delegate/release and wildcard hosting for `heywegner.com`, naming-conflict review, and default CloudFront fallback.
+- [x] 4.5 Add `terraform/domains` in the platform account with the `heywegner.com` parent zone data source, one `family-paas-<tenant>-dns` role per tenant with condition-scoped NS delegation permissions and a reserved-name `Deny`, central-bucket state, and role/zone outputs.
+- [x] 4.6 Add Route 53 hosted-zone and record actions (tenant's own account), `kms:*`, and `scheduler:*` to the workload permission set; pass each tenant's DNS role ARN through `platform_role_arns`.
+- [x] 4.7 Document the cost expectations, identity/authorization boundary, platform-admin apply steps, and tenant onboarding handoff for `heywegner.com` namespaces.
 
 ## 5. Workload Bootstrap
 
@@ -46,7 +49,7 @@
 - [x] 7.2 Migrate the selected stateless application into Joe's workload account, review for unintended replacement, validate the new endpoint, cut over DNS, and exercise rollback.
 - [x] 7.3 Produce per-application migration runbooks for remaining stateful applications, including data copy, import/state operations, DNS cutover, and reverse synchronization where required.
 - [ ] 7.4 Onboard a test brother tenant and complete an end-to-end local `init`, `plan`, `apply`, Lambda deployment, and frontend deployment; separately verify the owner-mediated custom-domain workflow if a custom name is requested.
-- [ ] 7.5 Run negative acceptance tests proving the tenant cannot enumerate or modify Joe's resources, platform/shared state, consolidated billing, or another workload account, and has no AWS DNS permissions.
+- [ ] 7.5 Run negative acceptance tests proving the tenant cannot enumerate or modify Joe's resources, platform/shared state, consolidated billing, or another workload account, and has no permissions on the platform `heywegner.com` parent zone beyond its scoped NS delegation role.
 - [x] 7.6 Update the README with account architecture, login and local deployment workflows, certificate cost behavior, budget limitations, cost attribution, public-discovery limitations, and optional future SCP/per-account-budget guidance.
 
 ## 8. Verification And Cleanup
@@ -54,4 +57,4 @@
 - [x] 8.1 Run Terraform formatting and validation for every new or modified root, module, template, example, and policy fixture.
 - [x] 8.2 Run deploy package type checks and automated tests, including configuration validation and wrong-account cases.
 - [ ] 8.3 Remove obsolete single-account state references and permissions only after all consumers have migrated, then confirm existing application deployments still succeed.
-- [ ] 8.4 Review final plans in each account and verify that no tenant role grants wildcard cross-account assumption, shared state visibility, Route 53 access, or organization billing access.
+- [ ] 8.4 Review final plans in each account and verify that no tenant role grants wildcard cross-account assumption, shared state visibility, Route 53 access beyond the tenant's own account and its scoped NS delegation role, or organization billing access.

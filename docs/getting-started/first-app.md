@@ -56,7 +56,9 @@ rm terraform/first-app.tfplan
 ```
 
 Review the plan before applying. It should contain only workload-local app
-resources and no organization, billing, platform-state, or DNS resources.
+resources (plus, if the app explicitly owns a delegated namespace, its Route 53
+hosted zone and delegated NS record) and no organization, billing, or
+platform-state resources.
 
 Do not pass variables again when applying a saved plan. A saved plan already
 contains the variable values used to create it.

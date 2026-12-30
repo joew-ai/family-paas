@@ -29,5 +29,14 @@ budget_notification_emails = ["joe@joewegner.com"]
 identity_center_instance_arn = null
 identity_center_region       = "us-east-2"
 tenant_principal_ids          = {}
-platform_role_arns            = {}
+platform_role_arns = {
+  # Add each tenant's platform state role ARN and, when the tenant claims a
+  # heywegner.com namespace, the family-paas-<tenant>-dns role ARN from
+  # terraform/domains. Example:
+  #
+  # joe = [
+  #   "arn:aws:iam::<PLATFORM_ACCOUNT_ID>:role/family-paas-joe-state",
+  #   "arn:aws:iam::<PLATFORM_ACCOUNT_ID>:role/family-paas-joe-dns",
+  # ]
+}
 shared_services_operator_principal_ids = []
