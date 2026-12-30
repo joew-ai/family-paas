@@ -1,113 +1,145 @@
-# Tenant namespaces under an owner-controlled domain (1-pager)
+# Tenant namespaces under a platform-owned Route 53 domain (1-pager)
 
 **Status:** discussion draft for
-[josephwegner/family-paas#2](https://github.com/josephwegner/family-paas/issues/2);
-nothing here is implemented. It covers only the family-paas change. The sites
-service, its shared wildcard-hosting module and its control plane stay in the
-app repo and in `joe_workload`.
+[josephwegner/family-paas#2](https://github.com/josephwegner/family-paas/issues/2),
+revised after the owner correction (2026-12-30): `heywegner.com` is registered
+in Route 53 and owned by the platform infra account; `joewegner.com` is the
+existing external-DNS domain. Nothing here is implemented and only the
+family-paas change is in scope.
 
-## Why
+## The model: two DNS levels, two owners
 
-Agents publishing many tiny sites need many hostnames (`<slug>.sites.<parent>`).
-A record per host, with a human per change, does not scale, and today's docs
-only describe one hand-made hostname per app. The platform-level piece is small:
-**the domain owner can grant a tenant a namespace under a parent domain the
-owner controls.**
+Goal: the `mcp.sites.heywegner.com` service can create, update and delete sites
+at `<slug>.sites.heywegner.com` and route them to the right origin, without
+per-site DNS work and without agents holding DNS permissions.
 
-"DNS stays external and tenants get no DNS permissions" is about who owns the
-parent zone and the record path. It need not stop a tenant from publishing a
-wildcard host in a namespace it was given. The first tenant to ask is not
-special; it is allocation row number one.
+- **Parent zone `heywegner.com` — platform-owned** (platform infra account,
+  Route 53). It holds the zone itself and one NS delegation per allocated tenant
+  namespace; nothing else (later, maybe a platform-owned apex or `www`). It
+  never holds app or per-site records.
+- **Delegated namespace zone `sites.heywegner.com` — tenant-owned**
+  (`joe_workload`, tenant Terraform). It holds the wildcard `*.sites.heywegner.com`
+  alias to the shared CloudFront distribution and the DNS-validation record for
+  the `us-east-1` wildcard ACM certificate. Created once at bootstrap.
+- **Per site (`<slug>`): no DNS, no ACM, no alias change.**
+  `<slug>.sites.heywegner.com` is covered by the wildcard record and
+  certificate; the edge (viewer-request CloudFront Function plus a KeyValueStore
+  slug map) rewrites the host to `/sites/<slug>/…` on the S3 origin, or to the
+  compute origin for compute sites. The MCP control plane needs no Route 53
+  permission.
+- **Allocation:** one NS record per namespace in the parent zone, driven by a
+  small delegation map and recorded in a docs table. `sites` is allocation row
+  one; the platform does not bake the label in.
 
-## Approach: family-paas owns a policy, not DNS
+## What changes in family-paas
 
-Family-paas still creates no hosted zones, holds no DNS-provider token, and
-grants no DNS permissions. Three small changes:
-
-1. **Spec and docs: "tenant namespaces".** A new OpenSpec change
-   `add-tenant-subdomain-namespaces` and a "Tenant namespaces" section in
-   `docs/architecture/dns-and-certificates.md` recording:
-   - **Form A — wildcard hostname** (default, zero AWS DNS): the owner adds one
-     `*.<label>.<parent>` record at the external provider plus the ACM
-     validation CNAME(s); tenant Terraform never touches DNS; no extra cost.
-   - **Form B — delegated subdomain zone**: the owner adds one NS record for a
-     Route 53 zone in the tenant's workload account; the tenant owns and
-     manages it with its own credentials; about $0.50/month; a one-way handoff —
-     the parent owner can only revoke it by removing the NS record.
-   - **Allocation table** (parent, namespace, tenant, form, date, reservations)
-     kept by the domain owner in the same doc. No app-specific name or rule
-     enters family-paas.
-   - **Wildcards are a variant of the existing custom-domain workflow**
-     (`domain_name = "*.sites.example.com"`: wildcard ACM certificate in
-     `us-east-1`, single-label CloudFront wildcard alias). The hosting pattern
-     itself stays app-side.
-2. **Workload permission set: add two generic service families** to
-   `WorkloadServices` in `terraform/management/main.tf`:
-   - `kms:*` — `jev-mcp` already creates an `aws_kms_key`, which works today
-     only because applies run under broader credentials.
+1. **Docs and spec: rewrite the DNS model.** `docs/architecture/dns-and-certificates.md`
+   gets two explicit cases:
+   - *External provider* (`joewegner.com` at Cloudflare): unchanged —
+     owner-mediated per-host records and manual ACM validation CNAMEs.
+   - *Platform Route 53 parent zone* (`heywegner.com`): platform-owned parent
+     zone; namespaces delegated with NS records; tenant-owned subdomain zone in
+     the tenant's workload account; wildcard record and certificate created once
+     in that zone; no per-site records; tenants have no permissions on the
+     parent zone.
+   - An allocation table (parent, namespace, tenant, child-zone name servers,
+     date).
+   - Amend `external-dns-publication` in the multi-account OpenSpec (or add a
+     follow-on OpenSpec change): its "SHALL NOT create Route 53 hosted zones or
+     grant tenant DNS permissions" no longer describes a platform-owned parent
+     zone or tenant-account DNS. Restate it as: the platform never creates
+     per-app or per-site records, tenants have no permissions on platform zones,
+     and tenants manage zones delegated to their own account.
+   - Wildcard hosting, MCP, expiry and approval stay in the app repo.
+2. **A small platform DNS root: `terraform/domains`.** Applied with
+   platform-account credentials; remote state in the central state bucket (not
+   local). It:
+   - references the existing `heywegner.com` zone with a data source — the zone
+     is a pre-existing operator/registrar asset and Terraform must never create,
+     replace or delete it;
+   - holds a delegation map, for example
+     `{ sites = { tenant = "joe", name_servers = ["ns-…", …] } }`, producing one
+     NS record per namespace in the parent zone (validated: four name servers,
+     no duplicate label);
+   - does nothing else. Applying it is how a namespace is created or revoked.
+   - If you would rather not manage delegations in Terraform yet, the smaller
+     fallback is an operator-managed parent zone plus the docs table only.
+3. **Workload permission set: generic additions** in
+   `terraform/management/main.tf`:
+   - Route 53 hosted-zone and record actions, so a tenant's Terraform can create
+     and manage its delegated zone in its own account. This is account-scoped
+     now: the parent zone and the delegations live in the platform account and
+     are unreachable from a tenant account. (IAM cannot scope create/list to one
+     zone; the account is the scope.)
+   - `kms:*` — `jev-mcp` already creates a key, which works today only because
+     applies run under broader sessions.
    - `scheduler:*` — EventBridge Scheduler; Terraform's schedule reuses the
      existing `iam:PassRole`.
-   - **No Route 53.** `CreateHostedZone` and `ListHostedZones*` have no resource
-     type (they must be granted on `*`), and `ChangeResourceRecordSets` can only
-     be scoped by a zone ID that does not exist before bootstrap and names one
-     account's live resource. Nothing after bootstrap touches Route 53, so
-     bootstrap stays an operator action under privileged credentials and "no
-     Route 53 in workload permission sets" stays literally true. Add `events:*`
-     only when a module uses EventBridge rules.
-   - `identity-and-authorization.md` lists the service families the set covers
-     and how to ask for a new one, and records that the set is a guardrail, not
-     the boundary: with `iam:PassRole`, `lambda:*` and role management a tenant
-     can already run code as an admin role in its own account, so the account
-     is the real boundary.
-3. **Cost notes** in `docs/architecture/costs-and-budgets.md`: delegated zone
-   about $0.50/month; ACM certificates are free but the validation record must
-   persist for renewal; a customer-managed KMS key is about $1/month. The
-   organization budget only notifies and there is no per-account cap, so
-   agent-driven services need app-level quotas; the platform does not add one.
+   - `route53domains:*` is not needed. Update
+     `identity-and-authorization.md` with the service-family list and the
+     guardrail-not-boundary note: with `iam:PassRole`, `lambda:*` and role
+     management a tenant can already act with full in-account permissions.
+4. **Costs** in `costs-and-budgets.md`: parent zone about $0.50/month (already
+   paid); each delegated namespace about $0.50/month; ACM certificates are free
+   but their validation record must persist for renewal; a customer-managed KMS
+   key is about $1/month; no per-site records or distributions. The organization
+   budget only notifies and there is no per-account cap, so agent-driven
+   services need app-level quotas.
 
-No new Terraform modules, CLI commands, scripts, tenants, accounts, platform
-state, or platform-managed DNS.
+No new modules, CLI commands, scripts, tenants or accounts beyond the DNS root;
+no per-site DNS; no cross-account DNS roles; nothing sites-specific.
 
 ## How it is exposed to tenants
 
-- **Docs are the interface:** the namespace section, the OpenSpec change, the
-  workload-permission service list, and the cost lines.
-- **Request path:** a tenant asks the domain owner for `<label>.<parent>`; the
-  owner approves, records it, and makes one provider record change — a wildcard
-  hostname or an NS delegation.
-- **Tenant work:** for Form A, add the wildcard domain to the app's existing
-  Terraform and enable the CloudFront alias once ACM is issued. For Form B, one
-  bootstrap apply creates the zone and its validation record; afterwards the
-  tenant manages records in its own account.
-- **Permissions:** KMS and EventBridge Scheduler work in any tenant account
-  without asking; DNS does not, in either form.
+- **Docs and the delegation map are the interface:** the two-case DNS model, the
+  allocation table, the service-family list, and one `delegations` entry per
+  namespace in the platform root.
+- **Flow:** a tenant asks the owner for `<label>.<parent>` → the tenant's app
+  Terraform creates the child zone in its own account and outputs its name
+  servers → the owner records the allocation and adds a `delegations` entry →
+  the platform-root apply writes the NS record → the tenant adds the ACM
+  validation record, wildcard alias and CloudFront alias (the same two-phase
+  custom-domain pattern as today).
+- **Permissions:** the tenant can manage zones in its own account and use KMS
+  and EventBridge Scheduler; it cannot change the parent zone or delegations.
+  The agent-facing MCP role gets no Route 53 permission at all.
+- **Per site:** nothing in DNS; create, update and delete are app-side (S3
+  prefix, edge map, metadata).
 
 ## Not in this change
 
-A `wildcard-site-hosting` module, MCP server, expiry sweep, access gate, or
-human-approval credential model (app repo, `joe_workload`); any Route 53
-permission, hosted zone, cross-account DNS role, or DNS-provider token held by
-the platform; a new tenant or account (`shared-services` is for household
-appliances and its operator permission set cannot run this Terraform); service
-control policies, per-account budgets, or permission boundaries.
+The wildcard-hosting module, MCP server/control plane, expiry sweep, access
+gate, approval credentials, per-site records or targets, domain registration,
+DNSSEC, or a migration of `joewegner.com`.
 
 ## Risks and mitigations
 
 | Risk | Mitigation |
 | --- | --- |
-| **Wrong parent domain.** The issue says `heywegner.com`; the docs and live DNS say `joewegner.com` (NS at Cloudflare; `weather.joewegner.com` is an existing CloudFront alias). `heywegner.com` has no NS/SOA records and Verisign RDAP returns 404. | Confirm the parent before writing docs; keep the spec generic (`<label>.<parent>`); the concrete name lives only in the allocation table. Note the parent is at Cloudflare, not Route 53. |
-| **Namespace collisions.** `sites` is the first label many tenants may want. | Owner approval per label; one allocation table; only the owner writes parent-level records. |
-| **Delegation is a one-way handoff** (the parent owner loses visibility of records in the zone). | Document it; Form A is the default when in-account records are not needed; removing the NS record is the only parent-level lever. |
-| **"Zone-scoped" Route 53 permissions are not real** for create/list, and a zone-ID restriction hard-codes one live resource in the management root. | No Route 53 in the permission set; privileged operator bootstrap; a separate bootstrap operator permission set later if Identity Center needs one. |
-| **Zone and certificate lifecycle.** Re-creating a zone changes its NS records; ACM renewal needs the validation CNAME to persist. | Keep zone, validation record and certificate in one stack with `prevent_destroy`; verify with `dig NS`; never recreate the zone casually. |
-| **Permission-set growth.** The set is already wide and each app adds a service family. | Add only generic families (KMS, Scheduler), list them in the identity doc, record that the account is the boundary; a permissions boundary is a later option. |
-| **Costs without a hard cap; public discovery.** | Document the zone and KMS costs and require app-level quotas; the existing privacy note already covers public DNS/CT discoverability. |
+| **Parent zone lifecycle.** Losing or replacing the zone changes the registrar NS set and breaks the whole domain. | Reference the zone with a data source (never manage or replace it); keep the DNS root's state in the versioned central bucket; record the zone ID and name servers. |
+| **Wrong account or unconfirmed delegation.** "Platform infra account" is not a role in the repo today, and public DoH/RDAP currently return NXDOMAIN/404 for `heywegner.com`. | First step: confirm the registered name, the account holding the zone, and that the registrar NS point at that zone. Put the DNS root in that account, or name the account in the model. |
+| **Namespace collisions and one-way delegation.** | Owner approval per label; one delegation map and one docs table; inside a delegated zone the tenant is authoritative. |
+| **Child-zone recreation** changes its name servers and breaks the delegation. | `prevent_destroy` on the child zone; document re-delegation; the platform NS record is the only parent-side lever. |
+| **Bootstrap ordering.** ACM validation needs the delegation live first. | Documented order: child zone → NS delegation → ACM validation → wildcard alias; keep the validation record. |
+| **Wildcard limits.** `*.sites.heywegner.com` covers one label, not the apex; a wildcard alias occupies that namespace for one distribution. | App-level reserved slugs; a host that needs something else gets a specific record in the child zone. |
+| **Agents and DNS.** | The MCP role gets no Route 53; per-site work never touches DNS. If per-site records are ever wanted, that is a new decision with a scoped app role. |
+| **Costs without a hard cap.** | Documented zone and KMS costs; app-level quotas; a per-account budget remains a later option. |
+| **Permission-set growth.** | Only generic families (Route 53 in the own account, KMS, Scheduler); documented; the account is the boundary. |
+| **Public discovery.** | Unchanged: wildcard hosts are in DNS and Certificate Transparency. |
 
 ## Open questions
 
-1. Which parent domain: `joewegner.com` (existing) or a new `heywegner.com`?
-2. Default form: A (wildcard record) or B (delegated zone)? B is only needed when
-   a tenant wants self-managed records or Terraform-managed renewals.
-3. Namespace convention: service-named (`sites.<parent>`) or tenant-named
-   (`<tenant>.<parent>`)?
-4. One `WorkloadServices` list (recommended) or a per-capability map?
+1. Which account holds the registered domain and the `heywegner.com` hosted
+   zone — the repo's `joe-platform`, or a separate platform infra account? Does
+   that account join the family-paas model, or does the DNS root simply get
+   applied there?
+2. Can you confirm the parent name and registrar setup? Public DoH and Verisign
+   RDAP currently return NXDOMAIN/404 for `heywegner.com` (`joewegner.com` is at
+   Cloudflare).
+3. Manage delegations in a family-paas DNS root (recommended), or keep the
+   parent zone operator-managed with docs only?
+4. Confirm the wildcard shape (one `*.sites.heywegner.com` record and
+   certificate plus a shared distribution; per-site work is the edge map), not
+   per-site DNS records or targets?
+5. Does `heywegner.com` replace `joewegner.com` in family-paas docs, or do both
+   coexist?
