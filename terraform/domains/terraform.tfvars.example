@@ -1,0 +1,17 @@
+platform_account_id = "111122223333"
+parent_domain_name  = "heywegner.com"
+
+# Names the platform owns in the parent zone. Tenant NS delegations for these
+# labels are denied. Confirm this list before applying; `sites` is intentionally
+# claimable by Joe's tenant.
+reserved_labels = ["www", "api", "admin", "mail"]
+
+# Add each tenant workload account that should be able to claim a namespace.
+tenants = {
+  joe = {
+    workload_account_id = "444455556666"
+  }
+  scott = {
+    workload_account_id = "777788889999"
+  }
+}

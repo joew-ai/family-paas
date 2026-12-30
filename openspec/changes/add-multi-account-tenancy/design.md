@@ -11,7 +11,7 @@ The new operators are trusted family members who should independently run Terraf
 - Use one AWS workload account per person as the application isolation and cost-attribution boundary.
 - Let each tenant initialize Terraform, plan, apply, and deploy without Joe participating in routine deployments.
 - Keep organization administration separate from shared platform infrastructure.
-- Keep central state private while retaining owner control of DNS at the existing external provider.
+- Keep central state private while retaining owner control of external-provider DNS and delegating platform-domain namespaces through scoped roles.
 - Keep all application resources, including deployment artifacts and TLS certificates, in the tenant workload account.
 - Detect accidental deployment with credentials for the wrong AWS account before changing resources.
 - Provide a migration path for existing applications that avoids accidental destruction.
@@ -30,7 +30,7 @@ The new operators are trusted family members who should independently run Terraf
 
 ### Separate management, platform, and workload accounts
 
-The AWS Organizations management account SHALL contain organization and billing administration only. A platform member account SHALL own central Terraform state. Each person SHALL receive one workload member account containing all of that person's applications. DNS remains at the existing external provider and is not an AWS platform resource.
+The AWS Organizations management account SHALL contain organization and billing administration only. A platform member account SHALL own central Terraform state and the pre-existing `heywegner.com` Route 53 parent zone. Each person SHALL receive one workload member account containing all of that person's applications and any Route 53 hosted zone delegated to that tenant. `joewegner.com` remains at the existing external DNS provider.
 
 This follows the AWS account security boundary and keeps platform resources out of the management account, where SCPs would not apply. Combining management and platform accounts would reduce account count but would place operational resources in the organization's most privileged account.
 
@@ -62,13 +62,15 @@ Every workload account SHALL have its own versioned, encrypted Lambda deployment
 
 The shared media bucket and `shared-app-data` table remain platform-owned but SHALL NOT be available to tenant applications as part of this change. Tenant-private media and data belong in workload-local buckets and tables.
 
-### Keep DNS external and certificates workload-local
+### Keep external DNS owner-mediated and delegate platform-domain namespaces
 
-`joewegner.com` remains authoritative at its existing external DNS provider. Family-PaaS SHALL NOT create a Route 53 hosted zone, DNS role, or cross-account DNS permissions. The platform owner coordinates names and manually creates DNS records, preventing overlap outside Terraform.
+`joewegner.com` remains authoritative at its existing external DNS provider (Cloudflare) and is used only by Joe's tenant. Family-PaaS does not create records for that domain. The platform owner coordinates names and manually creates DNS records, preventing overlap outside Terraform.
 
-Each workload account requests non-exportable ACM certificates in `us-east-1`. Terraform outputs ACM's validation CNAME without waiting for DNS. The platform owner creates that CNAME at the external provider and waits for ACM to report `ISSUED`; a later apply enables the CloudFront alias with the workload-owned certificate. Terraform then outputs the CloudFront domain for the platform owner to use as the application's external CNAME target. Standard non-exportable ACM public certificates used by integrated AWS services have no direct certificate charge.
+The shared `heywegner.com` domain is a platform-owned Route 53 hosted zone in the platform account, referenced by data source only. Tenants claim namespaces by creating a hosted zone in their own workload account and writing an NS delegation under `*.heywegner.com` through a per-tenant `family-paas-<tenant>-dns` role scoped to the parent zone. The role allows `CREATE`, `UPSERT`, and `DELETE` for single-label NS record sets under `*.heywegner.com`, reads for propagation, and explicitly denies platform-reserved names and multi-label names (`*.*.heywegner.com`) so a parent-zone zone cut cannot take over a host inside another tenant's namespace; cross-tenant single-label delegation changes are accepted. No Lambda, DynamoDB table, or claims service exists for namespace allocation. The parent zone is the registry, and the parent zone never holds per-application or per-site records.
 
-This is not self-service custom DNS: tenants can deploy immediately at the default CloudFront hostname, but custom names require platform-owner participation. Route 53 and delegated zones were rejected because the existing provider already owns the domain and manual record volume is expected to remain low.
+Each workload account requests non-exportable ACM certificates in `us-east-1`, including wildcard certificates for a delegated namespace. Terraform outputs ACM's validation CNAME without waiting for DNS. The platform owner creates that CNAME at the external provider, or the tenant creates it in its own delegated zone, and waits for ACM to report `ISSUED`; a later apply enables the CloudFront alias with the workload-owned certificate. Terraform then outputs the CloudFront domain for the application's CNAME target or wildcard alias. Standard non-exportable ACM public certificates used by integrated AWS services have no direct certificate charge.
+
+Applications deploy immediately at the default CloudFront hostname. External custom names require platform-owner participation; `heywegner.com` namespace claims are self-service after the tenant DNS role exists.
 
 ### Attribute cost by linked account and add one organization budget
 
@@ -84,7 +86,8 @@ The new-app template SHALL not imply that a workload-account provider can create
 
 - [Broad permissions within a workload account can create unexpected cost] -> Rely on linked-account attribution and the organization budget for the accepted initial risk; keep SCPs and per-account budgets as later additive controls.
 - [AWS Budgets can alert after cost has already accrued] -> Document that the budget is monitoring only and retain payer access for incident response.
-- [Manual DNS creates an owner bottleneck or naming collision] -> Keep custom domains optional, review names before creating records, and use the default CloudFront hostname until records are ready.
+- [Manual external DNS creates an owner bottleneck or naming collision] -> Keep external custom domains optional, review names before creating records, and use the default CloudFront hostname until records are ready.
+- [Any tenant can overwrite or delete another tenant's NS delegation under the shared domain] -> Accepted for the family domain; per-tenant role names give CloudTrail attribution, reserved names are denied, and the operator can restore a delegation from the child zone's name servers.
 - [Public applications remain externally discoverable] -> Document that account privacy protects AWS enumeration, not public DNS, Certificate Transparency, crawling, or passive DNS discovery.
 - [Central state access can leak another tenant's infrastructure] -> Use distinct roles and prefixes, deny unconstrained listing, test cross-prefix reads/writes, and never expose shared state through remote-state data sources.
 - [Identity Center role ARNs can change if assignments are deleted and recreated] -> Isolate trusted principal configuration in account bootstrap outputs and update platform role trust as part of identity assignment changes.
@@ -108,5 +111,5 @@ Rollback before an application DNS cutover consists of discarding the new worklo
 ## Open Questions
 
 - Can the current resources in management account `743837809639` be migrated safely after member account creation?
-- Which initial names beneath `joewegner.com` should be assigned to Joe and Scott without overlap?
+- Which names beneath `heywegner.com` should be platform-reserved, and is `sites` Joe's to claim first?
 - What exact service permissions do the initial workload permission sets need based on the first brother-hosted application?

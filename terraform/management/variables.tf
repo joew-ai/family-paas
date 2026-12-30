@@ -68,7 +68,7 @@ variable "tenant_principal_ids" {
 }
 
 variable "platform_role_arns" {
-  description = "Tenant ID to platform state role ARNs that the workload permission set may assume."
+  description = "Tenant ID to platform role ARNs (state and DNS delegation roles) that the workload permission set may assume."
   type        = map(set(string))
   default     = {}
 }

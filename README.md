@@ -17,6 +17,7 @@ reserved for household appliances that are not one person's applications.
 terraform/
   management/          Organization, accounts, budget, and Identity Center
   platform/            Central state bucket and tenant-scoped state roles
+  domains/             Per-tenant Route 53 delegation roles for heywegner.com
   workload-bootstrap/  Workload-local deployment bucket
   modules/             Reusable application infrastructure modules
   shared/              Legacy single-account resources
@@ -50,8 +51,11 @@ Routine application deployment and infrastructure changes are covered in the
 - New applications use workload-local storage and deployment buckets.
 - Authentication is optional, but a route marked `auth_required` cannot be
   deployed without a JWT authorizer configuration.
-- Custom DNS stays with an external provider and requires platform-operator
-  coordination.
+- `joewegner.com` custom DNS stays with an external provider and requires
+  platform-operator coordination; `heywegner.com` namespaces are delegated to
+  tenant-owned Route 53 zones by scoped per-tenant roles.
+- Tenant roles and agents have no permissions on the shared `heywegner.com`
+  parent zone beyond NS delegations under `*.heywegner.com`.
 - Durable IAM access keys are not part of the supported workflow.
 
 ## Documentation

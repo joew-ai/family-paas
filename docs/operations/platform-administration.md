@@ -50,6 +50,45 @@ local. Back it up securely. If moving that state into remote storage later,
 use `terraform init -migrate-state`, preserve a pre-migration copy, and verify a
 no-change plan before deleting the local copy.
 
+## DNS namespace foundation
+
+`terraform/domains` manages the per-tenant Route 53 NS delegation roles for the
+shared, platform-owned `heywegner.com` parent zone in `joe-platform`. It
+references the parent hosted zone with a data source only and never creates,
+changes, or destroys it. Confirm the zone exists in `joe-platform` and that the
+registrar's NS records point at it before applying.
+
+1. Assume the platform account's administrative role and verify the active
+   account with `aws sts get-caller-identity`.
+2. Populate an ignored `terraform/domains/terraform.tfvars` with the platform
+   account ID, parent domain, reserved labels owned by the platform, and each
+   tenant's workload account ID. `sites` is claimable unless the owner decides
+   to reserve it.
+3. Initialize with the central state bucket and the
+   `platform/domains/terraform.tfstate` key:
+
+   ```bash
+   terraform -chdir=terraform/domains init \
+     -backend-config="bucket=<STATE_BUCKET>" \
+     -backend-config="key=platform/domains/terraform.tfstate" \
+     -backend-config="region=us-east-1" \
+     -backend-config="encrypt=true" \
+     -backend-config="use_lockfile=true"
+   ```
+
+4. Save and review the plan. It should contain only one
+   `family-paas-<tenant>-dns` IAM role and inline policy per tenant; the
+   Route 53 hosted zone must not appear as a managed resource.
+5. Apply and record `parent_zone_id` and `tenant_dns_role_arns` for tenant
+   onboarding. Verify `parent_name_servers` still match the registrar.
+6. Add each tenant's DNS role ARN to that tenant's `platform_role_arns` in the
+   management root so its workload permission set may assume the role once
+   IAM Identity Center is enabled.
+
+If a tenant is added or removed, update the `tenants` map and reapply this
+root. Keep `reserved_labels` in sync with any platform-owned records in the
+parent zone; tenant NS delegations for those names are denied.
+
 ## Root and recovery controls
 
 - Keep root users as break-glass identities only.

@@ -2,7 +2,9 @@ name: Terraform
 
 on:
   pull_request:
-    paths: ['terraform/**']
+    paths:
+      - 'terraform/**'
+      - '.github/workflows/terraform.yml'
 
 jobs:
   validate:
@@ -16,3 +18,21 @@ jobs:
         with:
           terraform_version: '~1.10'
       - run: terraform fmt -check -recursive
+
+  roots:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        root:
+          - terraform/domains
+    defaults:
+      run:
+        working-directory: ${{ matrix.root }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '~1.10'
+      - run: terraform init -backend=false -lockfile=readonly
+      - run: terraform validate
+      - run: terraform test

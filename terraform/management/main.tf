@@ -98,8 +98,13 @@ resource "aws_ssoadmin_permission_set_inline_policy" "workload_developer" {
           "iam:PassRole", "iam:CreateRole", "iam:DeleteRole",
           "iam:TagRole", "iam:UntagRole",
           "iam:AttachRolePolicy", "iam:DetachRolePolicy", "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy", "lambda:*", "logs:*", "s3:*",
-          "sts:GetCallerIdentity"
+          "iam:DeleteRolePolicy", "kms:*", "lambda:*", "logs:*",
+          "route53:ChangeResourceRecordSets", "route53:ChangeTagsForResource",
+          "route53:CreateHostedZone", "route53:DeleteHostedZone",
+          "route53:GetChange", "route53:GetHostedZone",
+          "route53:ListHostedZones", "route53:ListHostedZonesByName",
+          "route53:ListResourceRecordSets", "route53:ListTagsForResource",
+          "s3:*", "scheduler:*", "sts:GetCallerIdentity"
         ]
         Resource = "*"
       },
